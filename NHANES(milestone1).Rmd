@@ -1,0 +1,219 @@
+---
+title: "BMI and Blood Glucose Prediction"
+author: "Yen Nhi Le"
+date: "2024-04-02"
+output:
+  html_document:
+    df_print: paged
+---
+
+```{r include=FALSE}
+library(knitr)
+```
+
+#### Project Description
+
+The dataset was created to assess the health and nutritional status of adults, seniors, and children in the United States. It compares people by their age group, gender, BMI, whether or not they exercise weekly, and if diabetic. Do people who are diabetic age well healthwise vs people who are not diabetic? (Compare age group(gender) who exercise vs don’t and their BMI)
+
+
+#### Data Description and Links
+
+The data fields:
+> SEQN:	ID	Continuous		Respondent Sequence Number
+age_group:	Target	Categorical	Age	Respondent's Age Group (senior/non-senior)	
+RIDAGEYR:	Other	Continuous	Age	Respondent's Age	
+RIAGENDR:	Feature	Continuous	Gender	Respondent's Gender
+PAQ605:	Feature	Continuous		If the respondent engages in moderate or vigorous-intensity sports, fitness, or recreational activities in the typical week
+BMXBMI:	Feature	Continuous		Respondent's Body Mass Index
+LBXGLU:	Feature	Continuous		Respondent's Blood Glucose after fasting
+DIQ010:	Feature	Continuous		If the Respondent is diabetic
+LBXGLT:	Feature	Continuous		Respondent's Oral
+LBXIN:	Feature	Continuous		Respondent's Blood Insulin Levels
+
+ kid_score - numeric: 3 and 4 year old children's scores on a cognitive test.
+ mom_hs- categorical: levels 1 HS degree, 0 no HS degree.
+ mom_iq- numeric: IQ test scores.
+ mom_work- categorical: levels 1-4
+          1- did not work in 1st three years of child's life.
+          2- worked in second or third year of child's life.
+          3- worked part-time in 1st year of child's life.
+          4- worked full-time in 1st year of child's life.
+ mom_age- numeric: age in years.
+ 
+ The data was downloaded as a csv file from this source:
+> https://archive.ics.uci.edu/dataset/887/national+health+and+nutrition+health+survey+2013-2014+(nhanes)+age+prediction+subset 
+
+#### Data Exploration
+
+
+
+
+```{r}
+data.df <- read.csv("NHANES_age_prediction.csv")
+head(data.df[,1:5], 5)
+
+```
+
+# Age Group vs Exercise
+```{r}
+data.df$age_group <- factor(data.df$age_group, levels = c("Senior", "Adult")) 
+data.df$PAQ605 <- factor(data.df$PAQ605)
+data.df$PAQ605 <-na.omit(data.df$PAQ605)
+
+data_tbl <- table(data.df$age_group, data.df$PAQ605)
+
+kable(data_tbl, col.names = c("exercise", "don't exercise","outlier"))
+
+```
+
+# RIDAGEYR distribution with descriptive statistics:
+
+```{r}
+summary(data.df$RIDAGEYR)
+boxplot(data.df$RIDAGEYR, main='age distribution')
+```
+
+# Hypothesis tests
+This is to compare mean BMI and blood glucose levels between: 
+
+## [1] Diabetic vs non-diabetic individuals [2] Exercisers vs non-exercisers within each age group
+
+```{r}
+#(1 = Yes, 2 = No)
+df <- data.df[data.df$DIQ010 %in% c(1, 2), ]
+df <- df[!is.na(df$BMXBMI) & !is.na(df$LBXGLU), ]
+
+df$DIQ010 <- factor(df$DIQ010, c(1, 2),labels = c("Diabetic", "Non-Diabetic"))
+
+
+levels(df$DIQ010)
+table(df$DIQ010)
+
+
+t_test_bmi <- t.test(BMXBMI ~ DIQ010, data = df)
+t_test_bmi
+
+
+t_test_glucose <- t.test(LBXGLU ~ DIQ010, data = df)
+t_test_glucose
+
+
+```
+
+BMXBMI by DIQ010:
+Since p-value = 0.032 < 0.05, we reject the null hypothesis. Diabetic people have higher average BMI than non-diabetic individuals. 
+
+LBXGLU by DIQ010: 
+Since p-value = 0.010 < 0.05, we reject the null hypothesis. Diabetic people have higher blood glucose levels.
+
+
+## [2] Exercisers vs non-exercisers within each age group
+```{r}
+df_ex <- data.df[data.df$PAQ605 %in% c(1, 2), ]
+df_ex$PAQ605 <- factor(df_ex$PAQ605, levels = c(1, 2), labels = c("Exercise", "No Exercise"))
+df_ex <- df_ex[!is.na(df_ex$BMXBMI), ]
+
+#adult
+adult_data <- subset(df_ex, age_group == "Adult")
+t_test_adult_bmi <- t.test(BMXBMI ~ PAQ605, data = adult_data)
+t_test_adult_bmi
+
+#senior
+senior_data <- subset(df_ex, age_group == "Senior")
+t_test_senior_bmi <- t.test(BMXBMI ~ PAQ605, data = senior_data)
+t_test_senior_bmi
+
+```
+
+BMXBMI by PAQ605: adult
+Since p = 0.034 < 0.05, we reject the null hypothesis.
+When looking at adults, exercisers have a significantly higher mean BMI than non-exercisers.
+
+
+BMXBMI by PAQ605: senior
+Since p = 0.460 > 0.05, we fail to reject the null hypothesis.In seniors, there is no significant difference in BMI between exercisers and non-exercisers.
+
+
+
+# Linear regression: predict bmi
+```{r}
+reg_df <- data.df[, c("BMXBMI", "RIDAGEYR", "PAQ605", "DIQ010", "RIAGENDR")]
+reg_df <- na.omit(reg_df)
+reg_df <- reg_df[reg_df$PAQ605 %in% c(1,2) & reg_df$DIQ010 %in% c(1,2), ]
+reg_df$PAQ605 <- factor(reg_df$PAQ605,levels = c(1,2),labels = c("Exercise", "No Exercise"))
+
+reg_df$DIQ010 <- factor(reg_df$DIQ010,levels = c(1,2),labels = c("Diabetic", "Non-Diabetic"))
+
+reg_df$RIAGENDR <- factor(reg_df$RIAGENDR,levels = c(1,2),labels = c("Male", "Female"))
+
+
+bmi_model <- lm(BMXBMI ~ RIDAGEYR + PAQ605 + DIQ010 + RIAGENDR, data = reg_df)
+
+
+summary(bmi_model)
+
+```
+
+
+Age (RIDAGEYR): p < 0.001 (Significant)
+Each additional year of age increases BMI by 0.054 units.
+
+Exercise (PAQ605No Exercise): p = 0.021 (Significant)
+Non-exercisers have 0.91 lower BMI than exercisers.
+
+Diabetes (DIQ010Non-Diabetic): p = 0.199 (Not Significant)
+Non-diabetics look to have lower BMI, but effect is not statistically significant.
+
+Gender (RIAGENDRFemale): p < 0.001 (Significant)
+Females, on average, have 1.04 higher BMI than males.
+
+This model only explains 3.1% of BMI variation.
+
+
+# Linear regression: predicting blood glucose
+```{r}
+glucose_model <- lm(LBXGLU ~ RIDAGEYR + PAQ605 + DIQ010 + RIAGENDR,
+                    data = na.omit(data.df[, c("LBXGLU","RIDAGEYR","PAQ605","DIQ010","RIAGENDR")]))
+
+summary(glucose_model)
+
+```
+
+
+Age (RIDAGEYR):p < 2e-16 (highly significant)
+This means that each additional year of age shows an increase of about 0.21 mg/dL in blood glucose.
+
+
+Exercise (PAQ605): p = 0.749 not significant
+Exercise status does not significantly predict blood glucose.
+
+Gender (RIAGENDR): p < 0.001 (significant)
+Females have about 4.85 mg/dL lower glucose than males.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
